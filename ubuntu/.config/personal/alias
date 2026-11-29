@@ -125,6 +125,10 @@ m() {
 
      pi \
        --no-extensions \
+       -e "$HOME/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts" \
+       -e "$HOME/.pi/agent/extensions/subagent/index.ts" \
+       -e "$HOME/.pi/agent/extensions/question-guard.ts" \
+       -e "$HOME/.pi/agent/npm/node_modules/@giladbarnea/pi-pretty-bash/index.ts" \
        --tools bash \
        --no-mcp \
        --append-system-prompt "$prompt" \
