@@ -8,6 +8,8 @@ local yank_group = augroup("HighlightYank", {})
 local lsp_group = augroup("MyLSP", {})
 local gitignore_group = augroup("GitIgnoreCheck", {})
 local comment_correction_group = augroup("CommentCorrection", {})
+local markdown_wrap_group = augroup("MarkdownWrap", {})
+local markdown_link_hover_group = augroup("MarkdownLinkHover", {})
 
 local function is_buffer_gitignored(buffer_number)
     local file_path = vim.api.nvim_buf_get_name(buffer_number)
@@ -28,6 +30,52 @@ autocmd("BufReadPost", {
         if is_buffer_gitignored(e.buf) then
             vim.bo.readonly = true
             print("File is git-ignored and opened in read-only mode")
+        end
+    end,
+})
+
+-- soft wrap for markdown only (other filetypes keep global nowrap)
+-- showbreak/breakindent values are what render-markdown wants for quote.repeat_linebreak
+autocmd("FileType", {
+    group = markdown_wrap_group,
+    pattern = "markdown",
+    callback = function()
+        vim.opt_local.wrap = true
+        vim.opt_local.linebreak = true
+        vim.opt_local.breakindent = true
+        vim.opt_local.breakindentopt = ""
+        vim.opt_local.showbreak = "  "
+    end,
+})
+
+-- browser-like hover: show link url in a float below the cursor (urls are concealed)
+autocmd("CursorHold", {
+    group = markdown_link_hover_group,
+    pattern = "*",
+    callback = function()
+        if vim.bo.filetype ~= "markdown" then
+            return
+        end
+        local ok, node = pcall(vim.treesitter.get_node, { ignore_injections = false })
+        if not ok then
+            return
+        end
+        while node and node:type() ~= "inline_link" and node:type() ~= "image" do
+            node = node:parent()
+        end
+        if not node then
+            return
+        end
+        for child in node:iter_children() do
+            if child:type() == "link_destination" then
+                vim.lsp.util.open_floating_preview({ vim.treesitter.get_node_text(child, 0) }, "text", {
+                    border = "rounded",
+                    focusable = false,
+                    focus_id = "md_link_hover",
+                    close_events = { "CursorMoved", "InsertEnter", "BufLeave" },
+                })
+                return
+            end
         end
     end,
 })

@@ -12,6 +12,8 @@ return {
         -- insert mode rendered except the line being edited
         render_modes = { "n", "c", "t", "i" },
         anti_conceal = { enabled = true, disabled_modes = { "n", "c", "t" } },
+        -- keep treesitter conceal (link urls, ** markers) on cursor line in normal/cmdline
+        win_options = { concealcursor = { rendered = "nc" } },
         heading = {
             sign = false,
             icons = { "" },
@@ -31,7 +33,8 @@ return {
             unchecked = { icon = "□ " },
             checked = { icon = "■ " },
         },
-        pipe_table = { preset = "round" },
+        quote = { repeat_linebreak = true }, -- quote/callout bar continues on wrapped lines
+        pipe_table = { preset = "round", wrap = true }, -- wide tables wrap per cell
         latex = { enabled = false }, -- snacks + tectonic renders math as images
     },
 }
