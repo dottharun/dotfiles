@@ -1,4 +1,4 @@
--- in-buffer markdown rendering; raw text shows on cursor line and in insert mode
+-- in-buffer markdown rendering; raw text only on the cursor line in insert mode
 -- mermaid, images and math are drawn by snacks.image (see image.lua)
 return {
     "MeanderingProgrammer/render-markdown.nvim",
@@ -8,7 +8,10 @@ return {
         { "<leader>mr", "<cmd>RenderMarkdown toggle<CR>", desc = "[m]arkdown [r]ender toggle" },
     },
     opts = {
-        -- enabled by default, renders in normal/cmdline/terminal (plugin defaults)
+        -- enabled by default; normal mode fully rendered (cursor line too),
+        -- insert mode rendered except the line being edited
+        render_modes = { "n", "c", "t", "i" },
+        anti_conceal = { enabled = true, disabled_modes = { "n", "c", "t" } },
         heading = {
             sign = false,
             icons = { "" },
