@@ -1,0 +1,34 @@
+-- in-buffer markdown rendering; raw text shows on cursor line and in insert mode
+-- mermaid, images and math are drawn by snacks.image (see image.lua)
+return {
+    "MeanderingProgrammer/render-markdown.nvim",
+    ft = { "markdown" },
+    dependencies = { "nvim-treesitter/nvim-treesitter" },
+    keys = {
+        { "<leader>mr", "<cmd>RenderMarkdown toggle<CR>", desc = "[m]arkdown [r]ender toggle" },
+    },
+    opts = {
+        -- enabled by default, renders in normal/cmdline/terminal (plugin defaults)
+        heading = {
+            sign = false,
+            icons = { "" },
+            position = "inline",
+            width = "block",
+            left_pad = 1,
+            right_pad = 2,
+        },
+        code = {
+            sign = false,
+            language_icon = false,
+            width = "block",
+            right_pad = 2,
+        },
+        link = { enabled = false }, -- no icons; treesitter conceal still hides urls
+        checkbox = {
+            unchecked = { icon = "□ " },
+            checked = { icon = "■ " },
+        },
+        pipe_table = { preset = "round" },
+        latex = { enabled = false }, -- snacks + tectonic renders math as images
+    },
+}

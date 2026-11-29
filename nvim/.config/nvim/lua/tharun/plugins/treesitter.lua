@@ -26,6 +26,7 @@ return {
                 "java",
                 "markdown",
                 "markdown_inline",
+                "yaml", -- markdown frontmatter (render-markdown)
             })
 
             local disabled_ft = {
