@@ -70,6 +70,7 @@ setopt HIST_SAVE_NO_DUPS      # Dont write duplicate entries in the history file
 setopt SHARE_HISTORY          # Share history between all sessions.
 unsetopt HIST_VERIFY          # Execute commands using history (e.g.: using !$) immediately
 setopt PRINT_EXIT_VALUE       # To print exit codes if not zero
+setopt INTERACTIVE_COMMENTS   # Allow # comments in interactive commands
 
 # still cant find the use it was causing problems when bash globbing is expected
 # setopt NO_GLOB
