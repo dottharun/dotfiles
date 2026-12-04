@@ -32,9 +32,9 @@ exec --no-startup-id /usr/bin/picom --backend glx --vsync --no-fading-openclose
 # text rendering and scalability on retina/hidpi displays (thanks to pango).
 #font pango:DejaVu Sans Mono 8
 
-# startx with an explicit client skips Xsession.d, so push the X env
-# into systemd --user / dbus ourselves (rex server, portals, etc.)
-exec --no-startup-id dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+# Xsession.d exports DBUS/DISPLAY/XAUTHORITY/XDG_CURRENT_DESKTOP but not
+# XDG_SESSION_TYPE, so push that one into systemd --user ourselves
+exec --no-startup-id dbus-update-activation-environment --systemd XDG_SESSION_TYPE
 
 # Start XDG autostart .desktop files using dex. See also
 # https://wiki.archlinux.org/index.php/XDG_Autostart
@@ -71,8 +71,7 @@ bindsym $mod+Shift+q kill
 
 # start dmenu (a program launcher)
 # bindsym $mod+d exec rofi -show run
-# startx skips Xsession.d, so i3 has no DBUS_SESSION_BUS_ADDRESS; apps need it for keyring (protonvpn-app)
-bindsym $mod+space exec --no-startup-id env DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus dmenu_run -b
+bindsym $mod+space exec --no-startup-id dmenu_run -b
 # A more modern dmenu replacement is rofi:
 # bindcode $mod+40 exec "rofi -modi drun,run -show drun"
 # There also is i3-dmenu-desktop which only displays applications shipping a
