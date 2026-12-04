@@ -27,6 +27,7 @@ let
     "vim"
     "neovim"
     "helix" # binary is `hx`
+    "emacs" # doom emacs lives in ~/.config/emacs, config in dotfiles/doom
     "less"
     "bat"
   ];

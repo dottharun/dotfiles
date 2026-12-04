@@ -44,6 +44,9 @@ export PATH="/usr/local/cuda/bin:$PATH"
 export XLA_TARGET=cuda120
 export XLA_FLAGS=--xla_gpu_cuda_data_dir=/usr/local/cuda
 
+# doom emacs cli
+export PATH="$HOME/.config/emacs/bin:$PATH"
+
 ##############
 # BASIC SETUP
 ##############
