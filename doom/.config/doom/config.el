@@ -48,47 +48,276 @@
   (map! :map markdown-mode-map
         :localleader "t t" #'markdown-table-wrap-pretty-toggle))
 
-;; mermaid + gantt: ```mermaid fences render as images under the code, in
-;; gfm-mode and gfm-view-mode alike. Overlays only, file untouched.
-;; Toggle: SPC m t d.  Menu: SPC m D.  Errors land in *md-mermaid-live*.
-;; mmdc lives in vite-plus; GUI Emacs may not inherit that PATH.
-(let ((vp (expand-file-name "~/.local/share/vite-plus/bin")))
-  (when (file-directory-p vp)
-    (add-to-list 'exec-path vp)
-    (setenv "PATH" (concat vp path-separator (getenv "PATH")))))
-
+;; mermaid (flowchart, gantt, sequence, every Mermaid 12 type): pele.el runs
+;; Obsidian's Pele renderer in a native module and shows SVG previews under
+;; each ```mermaid fence. Overlays only, file untouched. Source folds to
+;; "▸ Mermaid" except while the cursor is in it.
+;; On a preview (j/k onto it):  + / - zoom in place   0 fit
+;;   H J K L pan when zoomed     RET full size viewer (q back)
+;; Ctrl+wheel over a preview zooms too.  Toggle: SPC m t d.  Export: SPC m D.
 (defun +tharun/md-mermaid-maybe-h ()
-  "Turn on live mermaid rendering only when the buffer has a mermaid fence."
+  "Turn on mermaid previews only when the buffer has a mermaid fence."
   (when (save-excursion
           (goto-char (point-min))
-          (re-search-forward "^[ \t]*```+[ \t]*mermaid" nil t))
-    (md-mermaid-live-mode +1)
-    ;; gfm-mode <-> gfm-view-mode re-runs this hook; drop old overlays first
-    ;; so diagrams don't stack up.
-    (add-hook 'change-major-mode-hook
-              (lambda () (when md-mermaid-live-mode (md-mermaid-live-mode -1)))
-              nil t)))
+          (re-search-forward "^[ \t]*\\(```+\\|~~~+\\)[ \t]*\\(mermaid\\|pele\\)" nil t))
+    (pele-markdown-mode +1)
+    ;; the mode may have been enabled while pele was still loading, before
+    ;; `pele-markdown-mode-hook' had our wiring, so wire it here too
+    (when pele-markdown-mode (+tharun/pele-wire-h))))
+(add-hook 'markdown-mode-hook #'+tharun/md-mermaid-maybe-h)
 
-(use-package! md-mermaid-live
-  :commands md-mermaid-live-mode
-  :hook (markdown-mode . +tharun/md-mermaid-maybe-h)
+(defun +tharun/pele-wire-h ()
+  "Add the zoom step and the fold-cursor fix to the current buffer."
+  (add-hook 'pele--inline-display-functions #'+tharun/pele-apply-zoom nil t)
+  (add-hook 'post-command-hook #'+tharun/pele-unstick-h t t))
+(add-hook 'pele-markdown-mode-hook #'+tharun/pele-wire-h)
+
+(use-package! pele-markdown
+  :commands pele-markdown-mode
   :init
-  (setq md-mermaid-live-background "#1d2021"  ; gruvbox bg0_h
-        md-mermaid-live-theme "dark"
-        ;; nil = don't pass --width; mmdc 12 renamed it to --size and errors
-        md-mermaid-live-width nil
-        ;; keep rendered pngs out of repos (default is ./assets/mermaid)
-        md-mermaid-live-assets-dir (expand-file-name "md-mermaid/" doom-cache-dir)
-        md-mermaid-live-job-timeout 30.0          ; first chrome launch is slow
-        md-mermaid-live-debug nil)
+  (setq pele-module-directory (expand-file-name "pele/modules/" doom-data-dir)
+        pele-module-auto-install 'download   ; prebuilt module, first render
+        pele-markdown-hide-source t
+        pele-font-family "Iosevka Aile, Noto Sans, sans-serif"
+        pele-font-family-mono "Iosevka Term, monospace")
   (map! :after markdown-mode
         :map markdown-mode-map
         :localleader
-        "t d" #'md-mermaid-live-mode
-        "D"   #'md-mermaid-transient))
+        "t d" #'pele-markdown-mode
+        "D"   #'pele-export))
 
-(use-package! md-mermaid
-  :commands (md-mermaid-transient md-mermaid-render-current))
+;; In view modes (SPC m v) the source never unfolds: only diagrams show, and
+;; the "▸ Mermaid" label is hidden too. Editing modes keep reveal-at-cursor.
+(defvar +tharun/pele-diagram-only-modes '(gfm-view-mode markdown-view-mode)
+  "Major modes where mermaid fences show only the rendered diagram.")
+
+(defadvice! +tharun/pele-diagram-only-a (fn preview)
+  "Keep PREVIEW's source folded in `+tharun/pele-diagram-only-modes'."
+  :around #'pele-markdown--display-source
+  (if (not (apply #'derived-mode-p +tharun/pele-diagram-only-modes))
+      (funcall fn preview)
+    ;; pele unfolds when point, another window's point or the region is in
+    ;; the block; judge from a spot just outside it with the others off.
+    (let ((begin (marker-position (overlay-get preview 'pele-begin))))
+      (cl-letf (((symbol-function 'region-active-p) #'ignore)
+                ((symbol-function 'get-buffer-window-list) #'ignore))
+        (save-excursion
+          (goto-char (if (> begin (point-min)) (1- begin) (overlay-start preview)))
+          (funcall fn preview))))
+    (when-let* ((anchor (overlay-get preview 'pele-source-anchor)))
+      (overlay-put anchor 'display ""))))
+
+(defadvice! +tharun/pele-leave-up-a (fn direction)
+  "Leaving a diagram upward in diagram-only modes: skip its hidden source.
+pele steps onto the closing fence line; with the source folded that is
+invisible, Emacs bounces point back below the image and k loops forever."
+  :around #'pele--inline-leave
+  (let ((preview pele--inline-focus))
+    (funcall fn direction)
+    (when (and (< direction 0) preview
+               (apply #'derived-mode-p +tharun/pele-diagram-only-modes))
+      (let ((begin (marker-position (overlay-get preview 'pele-begin))))
+        (if (> begin (point-min))
+            ;; end of the line above the fence
+            (goto-char (1- begin))
+          ;; nothing above the block: keep the keyboard on the diagram
+          (pele--inline-focus preview))))))
+
+(defvar-local +tharun/pele--prev-point nil
+  "Point after the last command, to spot a motion that went nowhere.")
+
+(defun +tharun/pele--folded-at (pos)
+  "Preview whose folded source spans POS, in diagram-only modes."
+  (seq-find (lambda (ov)
+              (and (overlay-get ov 'pele-result)
+                   (let ((src (overlay-get ov 'pele-source-overlay))
+                         (begin (marker-position (overlay-get ov 'pele-begin))))
+                     (and src (overlay-get src 'invisible)
+                          (<= begin pos (overlay-start ov))))))
+            pele--inline-overlays))
+
+(defun +tharun/pele--step-above ()
+  "Move to the line above the folded diagram at point, if point is in one."
+  (when-let* ((ov (+tharun/pele--folded-at (point)))
+              (begin (marker-position (overlay-get ov 'pele-begin))))
+    (goto-char (if (> begin (point-min)) (1- begin) begin))
+    t))
+
+(defadvice! +tharun/pele-fold-step-a (fn direction &rest args)
+  "Never land inside a folded diagram: step above the block instead.
+Runs inside the motion command, before the command loop pushes point out of
+invisible text. That push-out is what bounced point back under the diagram
+and made `k' look stuck."
+  :around #'pele--inline-move
+  (prog1 (apply fn direction args)
+    (when (and (< direction 0)
+               (not pele--inline-focus)
+               (apply #'derived-mode-p +tharun/pele-diagram-only-modes)
+               (invisible-p (point)))
+      (+tharun/pele--step-above))))
+
+(defun +tharun/pele-unstick-h ()
+  "Fallback for the same bounce, for motions pele does not advise."
+  (prog1
+      (when (and (apply #'derived-mode-p +tharun/pele-diagram-only-modes)
+                 (not pele--inline-focus)
+                 (integerp +tharun/pele--prev-point)
+                 (= +tharun/pele--prev-point (point))  ; the motion went nowhere
+                 (let ((motion (assq real-this-command pele--inline-motions)))
+                   (and motion (< (cadr motion) 0))))
+        (+tharun/pele--step-above))
+    (setq +tharun/pele--prev-point (point))))
+
+;; In view modes a diagram is one giant screen line, so the visual-line motions
+;; (k / j here, since visual-line-mode is on) step inside that line and point
+;; never moves: the cursor looks stuck beside the preview. Move by buffer
+;; lines instead; pele's own handler still takes the cursor onto and off the
+;; images.
+(defun +tharun/pele-logical-line-motion (fn &rest _)
+  "Call FN in editing modes; step by buffer lines in diagram-only modes."
+  (if (not (apply #'derived-mode-p +tharun/pele-diagram-only-modes))
+      (apply fn nil)
+    (call-interactively (if (eq this-command 'evil-next-visual-line)
+                            'evil-next-line
+                          'evil-previous-line))))
+
+(with-eval-after-load 'evil
+  (dolist (cmd '(evil-previous-visual-line evil-next-visual-line))
+    (advice-add cmd :around #'+tharun/pele-logical-line-motion)))
+
+;; Inline zoom: SVG re-rasterises at any size, so the zoomed image stays sharp.
+;; It is cropped (display slice) to the fitted size, so the layout never moves.
+(defun +tharun/pele--fit-size (ov)
+  "Pixel (W . H) of OV's preview as fitted to the window."
+  (let* ((res (overlay-get ov 'pele-result))
+         (w (image-property (overlay-get ov 'pele-image) :width)))
+    (cons w (round (* w (/ (float (plist-get res :height)) (plist-get res :width)))))))
+
+(defun +tharun/pele--zoomed-image (ov width)
+  "OV's diagram rendered WIDTH pixels wide, cached per result and width."
+  (let ((res (overlay-get ov 'pele-result))
+        (c (overlay-get ov '+tharun-zoom-image)))
+    (if (and c (eq (nth 0 c) res) (= (nth 1 c) width))
+        (nth 2 c)
+      (let ((img (create-image (plist-get res :svg) 'svg t :width width :scale 1.0)))
+        (overlay-put ov '+tharun-zoom-image (list res width img))
+        img))))
+
+(defun +tharun/pele-apply-zoom (ov)
+  "Redraw OV's preview at its zoom level and pan offset."
+  (when-let* ((s (overlay-get ov 'after-string))
+              (i (text-property-any 0 (length s) 'pele-overlay ov s))
+              (base (overlay-get ov 'pele-image)))
+    (let ((z (or (overlay-get ov '+tharun-zoom) 1.0))
+          (s (copy-sequence s)))
+      (put-text-property
+       i (1+ i) 'display
+       (if (<= z 1.0)
+           base
+         (pcase-let ((`(,w . ,h) (+tharun/pele--fit-size ov))
+                     (`(,x . ,y) (or (overlay-get ov '+tharun-pan) '(0 . 0))))
+           (list (list 'slice x y w h)
+                 (+tharun/pele--zoomed-image ov (floor (* w z))))))
+       s)
+      (overlay-put ov 'after-string s))))
+
+(defun +tharun/pele--target (&optional event)
+  "Preview under mouse EVENT, else the one the keyboard is on."
+  (or (when-let* ((pos (and event (event-start event)))
+                  (str (posn-string pos)))
+        (get-text-property (cdr str) 'pele-overlay (car str)))
+      ;; the focus keymap exits before our command runs, which moves the
+      ;; focused preview into `pele--inline-below'
+      pele--inline-focus
+      pele--inline-below))
+
+(defun +tharun/pele--view (ov zoom x y)
+  "Set OV to ZOOM (1..8) with pan X Y clamped, then redraw."
+  (pcase-let* ((`(,w . ,h) (+tharun/pele--fit-size ov))
+               (z (min 8.0 (max 1.0 zoom))))
+    (overlay-put ov '+tharun-zoom z)
+    (overlay-put ov '+tharun-pan
+                 (cons (max 0 (min (- (floor (* w z)) w) (round x)))
+                       (max 0 (min (- (floor (* h z)) h) (round y)))))
+    (+tharun/pele-apply-zoom ov)))
+
+(defun +tharun/pele--done (ov event)
+  "Keep the keyboard on OV after a key command (mouse leaves point alone)."
+  (unless event (pele--inline-focus ov)))
+
+(defun +tharun/pele-zoom (factor &optional event)
+  "Zoom the preview by FACTOR around its visible centre."
+  (when-let* ((ov (+tharun/pele--target event))
+              ((overlay-get ov 'pele-result)))
+    (pcase-let* ((`(,w . ,h) (+tharun/pele--fit-size ov))
+                 (z (or (overlay-get ov '+tharun-zoom) 1.0))
+                 (nz (min 8.0 (max 1.0 (* z factor))))
+                 (r (/ nz z))
+                 (`(,x . ,y) (or (overlay-get ov '+tharun-pan) '(0 . 0))))
+      (+tharun/pele--view ov nz
+                          (- (* (+ x (/ w 2.0)) r) (/ w 2.0))
+                          (- (* (+ y (/ h 2.0)) r) (/ h 2.0))))
+    (+tharun/pele--done ov event)))
+
+(defun +tharun/pele-zoom-in (&optional event)
+  (interactive (list (when (mouse-event-p last-input-event) last-input-event)))
+  (+tharun/pele-zoom 1.25 event))
+(defun +tharun/pele-zoom-out (&optional event)
+  (interactive (list (when (mouse-event-p last-input-event) last-input-event)))
+  (+tharun/pele-zoom 0.8 event))
+(defun +tharun/pele-zoom-fit ()
+  (interactive)
+  (when-let* ((ov (+tharun/pele--target)))
+    (+tharun/pele--view ov 1.0 0 0)
+    (+tharun/pele--done ov nil)))
+
+(defun +tharun/pele-pan (dx dy)
+  "Pan the zoomed preview by DX DY tenths of its visible size."
+  (when-let* ((ov (+tharun/pele--target))
+              ((overlay-get ov 'pele-result)))
+    (pcase-let ((`(,w . ,h) (+tharun/pele--fit-size ov))
+                (`(,x . ,y) (or (overlay-get ov '+tharun-pan) '(0 . 0))))
+      (+tharun/pele--view ov (or (overlay-get ov '+tharun-zoom) 1.0)
+                          (+ x (* dx w 0.1)) (+ y (* dy h 0.1))))
+    (+tharun/pele--done ov nil)))
+
+(after! pele
+  ;; keys while the cursor is on a preview (pele's focus keymap)
+  (define-key pele--inline-focus-map "+" #'+tharun/pele-zoom-in)
+  (define-key pele--inline-focus-map "=" #'+tharun/pele-zoom-in)
+  (define-key pele--inline-focus-map "-" #'+tharun/pele-zoom-out)
+  (define-key pele--inline-focus-map "0" #'+tharun/pele-zoom-fit)
+  (define-key pele--inline-focus-map "H" (cmd! (+tharun/pele-pan -1 0)))
+  (define-key pele--inline-focus-map "L" (cmd! (+tharun/pele-pan 1 0)))
+  (define-key pele--inline-focus-map "K" (cmd! (+tharun/pele-pan 0 -1)))
+  (define-key pele--inline-focus-map "J" (cmd! (+tharun/pele-pan 0 1)))
+  ;; mouse over a preview
+  (dolist (k '([C-wheel-up] [C-mouse-4]))
+    (define-key pele--inline-image-map k #'+tharun/pele-zoom-in))
+  (dolist (k '([C-wheel-down] [C-mouse-5]))
+    (define-key pele--inline-image-map k #'+tharun/pele-zoom-out)))
+
+;; SPC m v: flip between reading (gfm-view-mode, read-only, markup hidden) and
+;; whatever mode the file was being edited in. Point stays put.
+(defvar-local +tharun--md-edit-mode nil "Mode to return to from the view mode.")
+(put '+tharun--md-edit-mode 'permanent-local t) ; survive the mode switch
+
+(defun +tharun/md-toggle-view ()
+  "Toggle `gfm-view-mode' on and off, keeping mermaid previews alive."
+  (interactive)
+  ;; changing major mode tears pele's previews down, so restart it after
+  (let ((pele (bound-and-true-p pele-markdown-mode)))
+    (if (derived-mode-p 'gfm-view-mode 'markdown-view-mode)
+        (funcall (or +tharun--md-edit-mode #'gfm-mode))
+      (setq +tharun--md-edit-mode major-mode)
+      (gfm-view-mode))
+    (when pele (pele-markdown-mode 1))))
+
+;; view modes' keymaps inherit markdown-mode-map, so this covers them too
+(map! :after markdown-mode
+      :map markdown-mode-map
+      :localleader
+      :desc "Toggle GFM view" "v" #'+tharun/md-toggle-view)
 
 ;;; markdown links: open + preview --------------------------------------------
 ;; gx / RET open the link at point; eldoc shows its URL in the echo area.
@@ -195,10 +424,17 @@
               indent-tabs-mode nil       ; expandtab
               truncate-lines t)          ; nowrap
 
-(setq scroll-margin 8                    ; scrolloff=8
-      evil-ex-search-highlight-all nil   ; nohlsearch
+(setq evil-ex-search-highlight-all nil   ; nohlsearch
       evil-ex-search-case 'smart         ; ignorecase + smartcase
       require-final-newline nil)         ; fixendofline=false
+
+;; scrolloff=8, but only in file buffers. A margin in terminals, dired,
+;; magit etc. keeps point off the bottom rows, which drags a shell prompt up
+;; toward the middle. Mode changes wipe locals, hence this hook.
+(setq-default scroll-margin 0)
+(add-hook! 'after-change-major-mode-hook
+  (defun +tharun/file-scrolloff-h ()
+    (when buffer-file-name (setq-local scroll-margin 8))))
 
 ;; formatoptions-=cro: no comment leader on o/O/RET
 (setq +evil-want-o/O-to-continue-comments nil
@@ -225,7 +461,7 @@
 ;;; Keymaps (remap.lua) -----------------------------------------------------
 (defun +tharun/recenter-after (&rest _)
   "zz after a motion, but not when used as an operator target (d}, dn ...)."
-  (unless (evil-operator-state-p) (recenter)))
+  (when (and buffer-file-name (not (evil-operator-state-p))) (recenter)))
 
 (defun +tharun--goto-line (l) (goto-char (point-min)) (forward-line (1- l)))
 (defun +tharun--last-line ()
@@ -279,8 +515,8 @@
  :nv "j"     #'evil-next-visual-line
  :nv "k"     #'evil-previous-visual-line
  ;; <C-d>/<C-u> -> zz
- :n  "C-d"   (cmd! (evil-scroll-down 0) (recenter))
- :n  "C-u"   (cmd! (evil-scroll-up 0) (recenter))
+ :n  "C-d"   (cmd! (evil-scroll-down 0) (when buffer-file-name (recenter)))
+ :n  "C-u"   (cmd! (evil-scroll-up 0) (when buffer-file-name (recenter)))
  ;; J keeps cursor put (mzJ`z)
  :n  "J"     (cmd! (save-excursion (call-interactively #'evil-join)))
  ;; visual J/K move selection, reindent, reselect
@@ -292,8 +528,8 @@
  :nvi "C-s"  #'save-buffer
  ;; <C-S-v> paste system clipboard
  :ni "C-S-v" #'clipboard-yank
- ;; telescope git_files
- :n  "C-p"   #'projectile-find-file
+ ;; telescope git_files / fff find_files, with live preview (see Pickers)
+ :n  "C-p"   #'+tharun/find-file
  ;; quickfix: <C-t> cprev, <C-b> cnext (works on grep/compile/search buffers)
  :n  "C-t"   (cmd! (previous-error) (recenter))
  :n  "C-b"   (cmd! (next-error) (recenter))
@@ -350,3 +586,128 @@
   (evil-ex-define-cmd "mes" #'view-echo-area-messages))
 
 (setq org-directory "~/org/")
+
+;;; Pickers (fff.nvim-ish) ----------------------------------------------------
+;; Lists:   SPC ,  workspace buffers    SPC <  all buffers    SPC b b  same as ,
+;;          C-p    project files        SPC f r  recent files  SPC s b  lines
+;;          SPC /  grep project         SPC s d  grep cwd
+;; Inside any picker:
+;;   C-n/C-p (or C-j/C-k) move   RET open    C-v open in right split
+;;   C-s open in split below     C-d/C-u scroll the preview
+;;   C-SPC preview (grep/recent) M-m mark    C-q export marked/all (quickfix-ish)
+;;   C-; act on candidate (embark)
+;; Buffer lists preview as you move. Space-separated words match in any order
+;; (orderless); prefix a word with ~ for typo-tolerant flex matching.
+
+(defun +tharun/find-file ()
+  "Project files, recently opened first, previewed as you move (fff-style)."
+  (interactive)
+  (require 'consult)
+  (let ((root (doom-project-root)))
+    (if (not root)
+        (call-interactively #'find-file) ; no project: plain find-file
+      (let* ((default-directory root)
+             (files (projectile-project-files root))
+             (known (make-hash-table :test #'equal :size (length files)))
+             (current (and buffer-file-name
+                           (file-relative-name buffer-file-name root)))
+             (preview (consult--file-preview))
+             recent rest)
+        (dolist (f files) (puthash f t known))
+        ;; recency first (fff ranks by frecency), current file last
+        (dolist (f (bound-and-true-p recentf-list))
+          (let ((rel (file-relative-name f root)))
+            (when (and (eq (gethash rel known) t) (not (equal rel current)))
+              (puthash rel 'seen known)
+              (push rel recent))))
+        (dolist (f files)
+          (when (and (eq (gethash f known) t) (not (equal f current)))
+            (push f rest)))
+        (find-file
+         (expand-file-name
+          (consult--read (nconc (nreverse recent)
+                                (sort rest #'string<)
+                                (and current (gethash current known) (list current)))
+                         :prompt (format "Find file [%s]: " (abbreviate-file-name root))
+                         :category 'file
+                         :sort nil
+                         :require-match t
+                         :history 'file-name-history
+                         :preview-key '(:debounce 0.1 any)
+                         :state (lambda (action cand)
+                                  (funcall preview action
+                                           (and cand (expand-file-name cand root)))))
+          root))))))
+
+;; C-v / C-s: let the picker open its target as usual, then move it into a
+;; split and put the original buffer back.
+(defvar +tharun--pick-origin nil "(WINDOW BUFFER POINT START) when a picker opened.")
+(add-hook! 'minibuffer-setup-hook
+  (defun +tharun/remember-pick-origin-h ()
+    (when (= (minibuffer-depth) 1)
+      (let ((w (minibuffer-selected-window)))
+        (setq +tharun--pick-origin
+              (and (window-live-p w)
+                   (list w (window-buffer w) (window-point w) (window-start w))))))))
+
+(defconst +tharun--splittable-categories
+  '(file project-file buffer multi-category consult-grep consult-location
+    consult-xref xref-location imenu bookmark consult-flycheck-error)
+  "Picker categories whose result is \"open something in this window\".")
+
+(defun +tharun/pick-in-split (side fallback)
+  "Exit the picker, opening the choice in a new SIDE split. Else FALLBACK."
+  (if (not (memq (vertico--metadata-get 'category) +tharun--splittable-categories))
+      (call-interactively fallback)
+    (let ((origin +tharun--pick-origin))
+      (run-at-time
+       0 nil
+       (lambda ()
+         (pcase-let ((`(,w ,a ,pt ,start) origin))
+           (when (window-live-p w)
+             (let ((b (window-buffer w))
+                   (bpt (window-point w))
+                   (new (split-window w nil side)))
+               (set-window-buffer new b)
+               (set-window-point new bpt)
+               (when (buffer-live-p a)
+                 (set-window-buffer w a)
+                 (set-window-start w start t)
+                 (set-window-point w pt))
+               (select-window new)))))))
+    (vertico-exit)))
+
+(defun +tharun/pick-preview-scroll (dir)
+  "Scroll the window the picker previews into, half a page in DIR."
+  (let ((w (minibuffer-selected-window)))
+    (when (window-live-p w)
+      (with-selected-window w
+        (let ((n (max 1 (/ (window-body-height) 2))))
+          (ignore-errors (if (> dir 0) (scroll-up n) (scroll-down n))))))))
+
+(after! vertico
+  (map! :map vertico-map
+        "C-n" #'vertico-next
+        "C-p" #'vertico-previous
+        "C-v" (cmd! (+tharun/pick-in-split 'right #'vertico-scroll-up))
+        "C-s" (cmd! (+tharun/pick-in-split 'below #'ignore))
+        "C-d" (cmd! (+tharun/pick-preview-scroll 1))
+        "C-u" (cmd! (+tharun/pick-preview-scroll -1))
+        "M-m" #'embark-select
+        "C-q" #'embark-export))
+
+;;; Terminal (ghostel = libghostty in Emacs) ----------------------------------
+;; SPC o t  toggle popup terminal (1/3)   SPC o T  terminal in this window
+;; Splits:  C-w v / C-w s (V/S follow)    resize C-w + - < >, =, N C-w | _
+;; Zoom: SPC w m m (again to restore), C-w o enlarge, SPC w u undo layout.
+;; Esc first if the terminal is in insert state, else SPC/C-w go to the shell.
+;; Mouse: drag any split border; 3px dividers so they're easy to grab.
+;; read while ghostel loads, so set it before rather than in `after!'
+(setq ghostel-module-auto-install 'download) ; prebuilt libghostty module
+
+(setq window-divider-default-right-width 3
+      window-divider-default-bottom-width 3)
+
+;; Doom's term popup rule, but 1/3 high (2:1 with the code above)
+(set-popup-rule! "^\\*doom:\\(?:v?term\\|e?shell\\|ghostel\\)-popup"
+  :vslot -5 :size 0.33 :select t :modeline nil :quit nil :ttl nil)

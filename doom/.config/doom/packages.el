@@ -58,6 +58,9 @@
            :files ("markdown-table-wrap.el" "markdown-table-wrap-pretty.el")))
 
 ;; mermaid/gantt fences rendered as inline images (via mmdc)
-(package! md-mermaid
-  :recipe (:host github :repo "ahmetus/md-mermaid"
-           :files (:defaults "*.json" ("scripts" "scripts/*.py"))))
+;; mermaid previews via Obsidian's Pele renderer (native module, no mmdc).
+;; Pinned past v0.0.1 for markdown source folding; native code unchanged
+;; since that release, so the v0.0.1 prebuilt module still matches.
+(package! pele
+  :recipe (:host github :repo "LuciusChen/pele.el" :files ("*.el"))
+  :pin "93fed53c6bda66505767daa14912066672d64cde")
