@@ -67,9 +67,8 @@
 (add-hook 'markdown-mode-hook #'+tharun/md-mermaid-maybe-h)
 
 (defun +tharun/pele-wire-h ()
-  "Add the zoom step and the fold-cursor fix to the current buffer."
-  (add-hook 'pele--inline-display-functions #'+tharun/pele-apply-zoom nil t)
-  (add-hook 'post-command-hook #'+tharun/pele-unstick-h t t))
+  "Add the zoom step to the current buffer."
+  (add-hook 'pele--inline-display-functions #'+tharun/pele-apply-zoom nil t))
 (add-hook 'pele-markdown-mode-hook #'+tharun/pele-wire-h)
 
 (use-package! pele-markdown
@@ -107,66 +106,16 @@
     (when-let* ((anchor (overlay-get preview 'pele-source-anchor)))
       (overlay-put anchor 'display ""))))
 
-(defadvice! +tharun/pele-leave-up-a (fn direction)
-  "Leaving a diagram upward in diagram-only modes: skip its hidden source.
-pele steps onto the closing fence line; with the source folded that is
-invisible, Emacs bounces point back below the image and k loops forever."
-  :around #'pele--inline-leave
-  (let ((preview pele--inline-focus))
-    (funcall fn direction)
-    (when (and (< direction 0) preview
-               (apply #'derived-mode-p +tharun/pele-diagram-only-modes))
-      (let ((begin (marker-position (overlay-get preview 'pele-begin))))
-        (if (> begin (point-min))
-            ;; end of the line above the fence
-            (goto-char (1- begin))
-          ;; nothing above the block: keep the keyboard on the diagram
-          (pele--inline-focus preview))))))
-
-(defvar-local +tharun/pele--prev-point nil
-  "Point after the last command, to spot a motion that went nowhere.")
-
-(defun +tharun/pele--folded-at (pos)
-  "Preview whose folded source spans POS, in diagram-only modes."
-  (seq-find (lambda (ov)
-              (and (overlay-get ov 'pele-result)
-                   (let ((src (overlay-get ov 'pele-source-overlay))
-                         (begin (marker-position (overlay-get ov 'pele-begin))))
-                     (and src (overlay-get src 'invisible)
-                          (<= begin pos (overlay-start ov))))))
-            pele--inline-overlays))
-
-(defun +tharun/pele--step-above ()
-  "Move to the line above the folded diagram at point, if point is in one."
-  (when-let* ((ov (+tharun/pele--folded-at (point)))
-              (begin (marker-position (overlay-get ov 'pele-begin))))
-    (goto-char (if (> begin (point-min)) (1- begin) begin))
-    t))
-
-(defadvice! +tharun/pele-fold-step-a (fn direction &rest args)
-  "Never land inside a folded diagram: step above the block instead.
-Runs inside the motion command, before the command loop pushes point out of
-invisible text. That push-out is what bounced point back under the diagram
-and made `k' look stuck."
-  :around #'pele--inline-move
-  (prog1 (apply fn direction args)
-    (when (and (< direction 0)
-               (not pele--inline-focus)
-               (apply #'derived-mode-p +tharun/pele-diagram-only-modes)
-               (invisible-p (point)))
-      (+tharun/pele--step-above))))
-
-(defun +tharun/pele-unstick-h ()
-  "Fallback for the same bounce, for motions pele does not advise."
-  (prog1
-      (when (and (apply #'derived-mode-p +tharun/pele-diagram-only-modes)
-                 (not pele--inline-focus)
-                 (integerp +tharun/pele--prev-point)
-                 (= +tharun/pele--prev-point (point))  ; the motion went nowhere
-                 (let ((motion (assq real-this-command pele--inline-motions)))
-                   (and motion (< (cadr motion) 0))))
-        (+tharun/pele--step-above))
-    (setq +tharun/pele--prev-point (point))))
+(defadvice! +tharun/pele-keep-point-a (&rest _)
+  "Keep point where pele put it: on or just off a preview's anchor.
+The anchor often touches hidden text: the folded source above, or a heading's
+\"## \" hidden with an empty display string right below. The command loop then
+moves point out of that text, and backwards it lands one char *above* the
+anchor (see `adjust_point_for_property' in keyboard.c). Point ends up on the
+wrong side of the preview, so j refocuses the same diagram and k bounces back
+under it: the cursor looks stuck."
+  :after '(pele--inline-focus pele--inline-leave)
+  (setq disable-point-adjustment t))
 
 ;; In view modes a diagram is one giant screen line, so the visual-line motions
 ;; (k / j here, since visual-line-mode is on) step inside that line and point
