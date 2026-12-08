@@ -9,6 +9,8 @@ source $PERSONAL/alias
 source $PERSONAL/alias-git
 source $PERSONAL/.env
 
+export PYTHONSTARTUP=$XDG_CONFIG_HOME/python/startup.py
+
 export LC_ALL=C.UTF-8
 export LANG=C.UTF-8
 export GOPATH=$HOME/go
