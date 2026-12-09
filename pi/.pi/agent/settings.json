@@ -1,0 +1,61 @@
+{
+  "lastChangelogVersion": "1.8.0",
+  "enabledModels": [
+    "claude-bridge/claude-opus-5-5",
+    "claude-bridge/claude-sonnet-5-5"
+  ],
+  "defaultProvider": "claude-bridge",
+  "defaultModel": "claude-opus-5-5",
+  "packages": [
+    "npm:@giladbarnea/pi-pretty-bash",
+    "npm:pi-claude-bridge",
+    "npm:@kyuc/pi-cat-loader",
+    "git:https://github.com/hasit/pi-community-themes",
+    "../../personal/pi-web-tools",
+    "npm:pi-puppeteer"
+  ],
+  "images": {
+    "blockImages": false
+  },
+  "enableSkillCommands": true,
+  "showHardwareCursor": true,
+  "steeringMode": "all",
+  "followUpMode": "all",
+  "cacheWarming": "idle",
+  "enableInstallTelemetry": false,
+  "treeFilterMode": "all",
+  "fullscreenScrollbar": "always",
+  "fullscreenWheelScrollLines": "auto",
+  "hideThinkingBlock": false,
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
+    "{\"source\":\"npm:@narumitw/pi-stamp\",\"scope\":\"user\"}": "0.54.1",
+    "{\"source\":\"npm:pi-puppeteer\",\"scope\":\"user\"}": "0.3.0"
+  },
+  "catLoader": {
+    "enabled": true,
+    "sizeCells": 4,
+    "framesPerSecond": 20,
+    "colors": [
+      "classic"
+    ],
+    "confetti": true
+  },
+  "theme": "gruvbox-dark-hard",
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  },
+  "defaultThinkingLevel": "medium",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 600000,
+    "modelOverrides": {
+      "claude-bridge/claude-opus-5-5": {
+        "reserveTokens": 800000
+      }
+    }
+  }
+}
