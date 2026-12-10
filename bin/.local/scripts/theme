@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# theme light | dark | toggle  -- flips gtk/portal color-scheme and the terminal palette
+# rexy watches ghostty/config and pushes the palette to rex panes;
+# rex then sends CSI ?997;{1,2}n, which pi (theme "light/dark" pair) listens for
+set -euo pipefail
+
+cfg="$HOME/dotfiles/ghostty/.config/ghostty/config"
+
+mode="${1:-toggle}"
+if [[ $mode == toggle ]]; then
+  [[ $(gsettings get org.gnome.desktop.interface color-scheme) == "'prefer-dark'" ]] && mode=light || mode=dark
+fi
+
+case "$mode" in
+  light) scheme=prefer-light gtk=adw-gtk3      term="Gruvbox Light Hard" ;;
+  dark)  scheme=prefer-dark  gtk=adw-gtk3-dark term="Gruvbox Dark Hard" ;;
+  *) echo "usage: theme light|dark|toggle" >&2; exit 2 ;;
+esac
+
+gsettings set org.gnome.desktop.interface color-scheme "$scheme"
+gsettings set org.gnome.desktop.interface gtk-theme "$gtk"
+sed -i "s/^theme = .*/theme = $term/" "$cfg"
+echo "$mode"
