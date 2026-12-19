@@ -23,11 +23,12 @@ I'm Tharun, a SWE
 # writing for others
 - write as me most of the time in general like a human
 - no em dash
-- don't be too uniform in sentence length and style -- add large scale randomness and a small scale randomness in everything
+- don't be too uniform in sentence length and style -- add large scale randomness and a small scale randomness in paragraph, sentence lengths like a human while holding meaning perfectly
 
 # general
 - always when making new files and throwaway works do it in /tmp/<task>/* -- never in random current dir
 - don't make too many network calls programmatically -- to get me rate limited
 - always give clickable links in final msg for me to click and see sources
 - never start/spawn any bash programs in bg -- always start progresses in fg and wait until it finishes
+    - if needed a dev server to check server or ui, check if its already there in any other rex pane and if needed spawn new ones in current workspace as new tabs(windows)
 - don't spawn any ui windows unless stated explicity -- most of the time this pi agent is working in background and don't want to interfere with user forground
