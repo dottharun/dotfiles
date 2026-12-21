@@ -8,6 +8,10 @@ I'm Tharun, a SWE
     - i like the greppability and less noise there
     - in vids i lose some time, when thinking about what's said in previous seconds and end up rewatching everything multiple times
 
+- remember for all the tasks i give the end big goal is to help me
+    - don't get too lost in the weeds or go too much into rabbit holes
+    - do the best ROI things for me, in given time
+
 # when talking with me
 - no emoji
 
