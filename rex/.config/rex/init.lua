@@ -78,11 +78,44 @@ rex.action{
 }
 
 ---- prefix basics
-rex.bind(P .. "ctrl+a", "client.tab.back")                    -- C-a C-a: last window
+-- toggle like tmux: no cursor, so a repeat press comes back instead of going deeper
+local function window_of(sid, bid)
+  local v, err = rex.call("session.view", { session_id = sid })
+  if err then error(err, 0) end
+  for _, w in ipairs(v.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        if b.block_id == bid then return w.window_id end
+      end
+    end
+  end
+  return v.active_window_id
+end
+
+local function toggle(filter)
+  local r, err = rex.call("focus_history.reverse", filter)
+  if err then error(err, 0) end
+  if r.reversed then
+    rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
+  end
+end
+
+rex.action{
+  name = "last_tab", title = "Last Tab",
+  run = function(ctx)
+    toggle{ session_id = ctx.session_id, not_window_id = window_of(ctx.session_id, ctx.block_id) }
+  end,
+}
+rex.action{
+  name = "last_session", title = "Last Session",
+  run = function(ctx) toggle{ not_session_id = ctx.session_id } end,
+}
+
+rex.bind(P .. "ctrl+a", "last_tab")
 rex.bind(P .. "a", "pane.send_key", { key = "ctrl+a" })       -- send-prefix
-rex.bind(P .. "shift+6", "client.tab.back")                   -- ^
-rex.bind(P .. "tab", "client.tab.back")                       -- no last-session action; closest
-rex.bind(P .. "space", "client.tab.back")
+rex.bind(P .. "shift+6", "last_tab")                          -- ^
+rex.bind(P .. "tab", "last_session")
+rex.bind(P .. "space", "last_session")
 
 ---- tabs / sessions
 rex.bind(P .. "c", "client.tab.new")
