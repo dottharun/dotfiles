@@ -94,11 +94,9 @@ The interactive `/subagent` command lists active subagents spawned by the curren
 
 # Choosing models (User Preference)
 
-- use cheap models for small tasks with defined end goals like
+- use cheap models for small tasks with defined end goals u can define
     - task following not decision making
-    - provider="claude-bridge" model="claude-sonnet-5-5"
 
-- for data analysis, searching for specific patterns in a document or repo - maybe use haiku
-    - provider="claude-bridge" model="claude-haiku-5-5"
+- for data analysis, searching for specific patterns in a document or repo - use very small model
 
-- use `pi --list-models`, if needed any other model
+- use `pi --list-models`, for model list
